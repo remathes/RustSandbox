@@ -44,13 +44,12 @@
         @if (_tab == "overview")
         {
             <section class="panel" style="margin-bottom:var(--gap)">
-                <div class="panel-head"><h2>Strip malls</h2></div>
+                <div class="panel-head"><h2>Shop kiosks</h2></div>
                 <div class="panel-body">
-                    <div class="callout warn" style="margin-bottom:var(--gap)"><strong>Pick the spot first:</strong> find a flat, open stretch of ground with lots of room. All four shops need about 40 m across and 16 m deep in front of you, clear of trees, rocks, water and anyone's base. On a slope the shops stand on stilts, and the build is refused if the ground drops more than 2.5 m.</div>
-                    <p class="muted" style="margin-top:0">Stand facing where the shops should go and type <code>/store build</code> in game. It builds a row of wooden shops (one per open shop, 9 × 9 m each) about 6 m in front of you, with a counter and shopkeeper, guns on wall racks, clothes on mannequins, floor displays and a lit neon sign over each door. Players can't break, loot or build onto it. <code>/store build guns clothes</code> builds just those, <code>/store unbuild</code> removes the nearest, <code>/store rebuild</code> refreshes displays after you change them here.</p>
+                    <p class="muted" style="margin-top:0">Stand facing where a shop should go and type <code>/store build guns</code> (or clothes, hardware, farmers) in game. It builds a small wooden kiosk on one 3 × 3 m foundation, 2.5 m in front of you: open at the front, the shopkeeper at the back, guns and tools on the side-wall racks, clothes on mannequins along the side walls, small floor displays in the back corners, lights and a lit neon sign on the roof. The Farmers Market is an open-air stall with low walls, a planter of ripe crops and a table of food. It fits almost anywhere: it's refused only if the ground drops more than 1.5 m under it, or over water or someone's base. Trees and ore on the spot are cleared. Players can't break, loot or build onto it. <code>/store build all</code> puts every open shop side by side, <code>/store unbuild</code> removes the nearest, <code>/store rebuild</code> refreshes displays after you change them here.</p>
                     @if (_status is null || _status.Malls.Count == 0)
                     {
-                        <div class="empty">No strip malls yet.</div>
+                        <div class="empty">No kiosks yet.</div>
                     }
                     else
                     {
@@ -62,7 +61,7 @@
                                     var mall = m;
                                     <tr>
                                         <td>@m.Id</td>
-                                        <td>@string.Join(", ", m.Shops.Select(ShopName))</td>
+                                        <td>@string.Join(", ", m.Shops.Select(ShopName))@(m.Kiosk ? "" : " (old strip mall)")</td>
                                         <td>@(m.OnMap ? m.Grid : "Built on another map")</td>
                                         <td><button class="btn sm ghost" @onclick="() => RemoveMallAsync(mall)" disabled="@_busy"><Icon Name="trash" /> Remove</button></td>
                                     </tr>
@@ -240,7 +239,7 @@
                             </label>
                             <label class="field"><span>Colour</span><input class="input" type="color" value="@StoreService.ToHex(shop.Color)" @onchange="e => { shop.Color = StoreService.FromHex(e.Value?.ToString() ?? string.Empty); _dirty = true; }" /></label>
                             <label class="check"><input type="checkbox" checked="@shop.Enabled" @onchange="e => { shop.Enabled = e.Value is true; _dirty = true; }" /><span><b>Open</b><small>Closed shops have no shopkeepers.</small></span></label>
-                            <label class="check"><input type="checkbox" checked="@(shop.Outdoor == true)" @onchange="e => { shop.Outdoor = e.Value is true; _dirty = true; }" /><span><b>Open-air stall</b><small>No walls or roof, like the Farmers Market. Seeds grow in planters and food sits on market tables.</small></span></label>
+                            <label class="check"><input type="checkbox" checked="@(shop.Outdoor == true)" @onchange="e => { shop.Outdoor = e.Value is true; _dirty = true; }" /><span><b>Open-air stall</b><small>Low walls and no roof, like the Farmers Market. A seed grows in a planter and food sits on a market table.</small></span></label>
                         </div>
                     </section>
 
@@ -282,8 +281,8 @@
                             </div>
                             <h3 style="margin-top:1.2rem">Neon sign</h3>
                             <NeonSignEditor Shop="shop" OnChanged="() => _dirty = true" />
-                            <h3 style="margin-top:1.2rem">Strip mall displays</h3>
-                            <p class="muted" style="margin-top:0">One display per line. A gun or tool goes on a wall rack (up to 6 racks); a comma list of clothes dresses a mannequin, like <code>hoodie,pants,shoes.boots</code>; anything else you can place (solar panel, planter, box...) stands on the floor (up to 8). In an open-air stall a seed like <code>seed.corn</code> becomes a planter of ripe crops (up to 4) and a comma list of food, like <code>corn,pumpkin,apple</code>, is laid out on a market table (up to 2). Type <code>/store rebuild</code> in game after saving to see changes.</p>
+                            <h3 style="margin-top:1.2rem">Kiosk displays</h3>
+                            <p class="muted" style="margin-top:0">One display per line. Guns and tools go on the two wall racks, each display hung once and shuffled so every rack is different; a comma list of clothes dresses a mannequin, like <code>hoodie,pants,shoes.boots</code>; anything else small you can place (a battery, water barrel...) stands in a back corner. There is room for 4 mannequins along the side walls and 2 small floor displays (up to 0.85 m across and 1.4 m tall), so the middle stays clear to reach the shopkeeper. In an open-air stall the first seed, like <code>seed.corn</code>, becomes a planter of ripe crops and the first comma list of food, like <code>corn,pumpkin,apple</code>, is laid out on the market table. Type <code>/store rebuild</code> in game after saving to see changes.</p>
                             <textarea class="input" rows="8" style="width:100%;font-family:var(--font-mono, monospace)" @onchange="e => { shop.Displays = (e.Value?.ToString() ?? string.Empty).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList(); _dirty = true; }">@string.Join("\n", shop.Displays)</textarea>
                             <datalist id="store-cats">
                                 @foreach (var c in shop.Items.Select(i => i.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct())
@@ -345,12 +344,12 @@
                         <label class="field"><span>Most of one item per checkout</span><input class="input" type="number" min="1" max="100" value="@_config.MaxPerLine" @onchange="e => { _config.MaxPerLine = Int(e, _config.MaxPerLine); _dirty = true; }" /></label>
                         <label class="check wide"><input type="checkbox" checked="@_config.ShowEarnings" @onchange="e => { _config.ShowEarnings = e.Value is true; _dirty = true; }" /><span><b>Show "+5 RC" pop-ups</b><small>A small note at the top of the screen when a player earns credits.</small></span></label>
                         <label class="check wide"><input type="checkbox" checked="@_config.AllowPay" @onchange="e => { _config.AllowPay = e.Value is true; _dirty = true; }" /><span><b>Players can pay each other</b><small><code>/credits pay &lt;player&gt; &lt;amount&gt;</code></small></span></label>
-                        <label class="field"><span>Strip mall built from</span>
+                        <label class="field"><span>Kiosks built from</span>
                             <select class="input" value="@_config.BuildGrade" @onchange='e => { _config.BuildGrade = e.Value?.ToString() ?? "Wood"; _dirty = true; }'>
                                 <option value="Wood">Wood</option><option value="Stone">Stone</option><option value="Metal">Sheet metal</option><option value="TopTier">Armored</option>
                             </select>
                         </label>
-                        <label class="check wide"><input type="checkbox" checked="@_config.NeonSigns" @onchange="e => { _config.NeonSigns = e.Value is true; _dirty = true; }" /><span><b>Neon signs on the strip mall</b><small>A lit sign with the shop's name over each door (built-in shops only).</small></span></label>
+                        <label class="check wide"><input type="checkbox" checked="@_config.NeonSigns" @onchange="e => { _config.NeonSigns = e.Value is true; _dirty = true; }" /><span><b>Neon signs on the kiosks</b><small>A lit sign with the shop's name on top of each kiosk.</small></span></label>
                         <label class="check wide"><input type="checkbox" checked="@_config.MapMarkers" @onchange="e => { _config.MapMarkers = e.Value is true; _dirty = true; }" /><span><b>Show the stores on the map</b><small>A shop icon with the store's name on hover.</small></span></label>
                         <label class="check wide"><input type="checkbox" checked="@_config.ResetOnWipe" @onchange="e => { _config.ResetOnWipe = e.Value is true; _dirty = true; }" /><span><b>Reset balances on map wipe</b><small>Everyone goes back to the starting credits.</small></span></label>
                     </div>

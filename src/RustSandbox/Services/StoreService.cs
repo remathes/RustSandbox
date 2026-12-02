@@ -16,7 +16,7 @@ public sealed class StoreConfig
     public bool ResetOnWipe { get; set; }
     public bool MapMarkers { get; set; } = true;
     public int MaxPerLine { get; set; } = 20;
-    /// <summary>Wood, Stone, Metal or TopTier: what the strip mall is built from.</summary>
+    /// <summary>Wood, Stone, Metal or TopTier: what the shop kiosks are built from.</summary>
     public string BuildGrade { get; set; } = "Wood";
     public bool NeonSigns { get; set; } = true;
     public StoreEarn Earn { get; set; } = new();
@@ -50,7 +50,7 @@ public sealed class StoreShop
     public string Color { get; set; } = "0.85 0.62 0.20";
     public bool Enabled { get; set; } = true;
     public List<StoreItem> Items { get; set; } = new();
-    /// <summary>What the strip mall shows: a gun or tool per entry goes on a wall rack, a comma list of clothes dresses a mannequin, anything else that can be placed stands on the floor.</summary>
+    /// <summary>What the shop's kiosk shows: a gun or tool per entry goes on a wall rack, a comma list of clothes dresses a mannequin, anything else that can be placed stands on the floor.</summary>
     public List<string> Displays { get; set; } = new();
     /// <summary>An open-air stall (no walls or roof): seeds show as planters of crops, food lists as market tables.</summary>
     public bool? Outdoor { get; set; }
@@ -101,6 +101,7 @@ public sealed class StoreMall
     [JsonPropertyName("shops")] public List<string> Shops { get; set; } = new();
     [JsonPropertyName("onMap")] public bool OnMap { get; set; }
     [JsonPropertyName("grid")] public string Grid { get; set; } = "";
+    [JsonPropertyName("kiosk")] public bool Kiosk { get; set; }
 }
 
 public sealed class StorePlayer

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Shop kiosks replace the strip mall** (Store 1.6.3): the mall needed about 40 × 16 m of flat ground, which most maps don't have. `/store build <shop>` now builds one small wooden kiosk on a single 3 × 3 m foundation, 2.5 m in front of you. It's open at the front, with the shopkeeper at the back, guns and tools on the side-wall racks, clothes on mannequins along the side walls, small floor displays in the back corners (the middle stays clear to walk up to the shopkeeper), lights and the neon sign on the roof. The Farmers Market kiosk is an open-air stall with low walls, a planter of ripe crops and a table of food. It's refused only if the ground drops more than 1.5 m. `/store build all` puts every open shop side by side. Display pieces no longer break when something is built or removed nearby. Malls built with 1.4 keep coming back until you `/store unbuild` them, and they show as "old strip mall" on the Store page.
+- **Every weapon rack shows its own mix** (Store 1.5.0): racks used to show the same guns, melee weapons and tools in the same layout. Now each display item hangs once, shuffled and dealt across the racks, in a random spot on its rack.
+
 ## 1.4.0 (2026-10-15)
 
 ### New

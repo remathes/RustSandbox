@@ -7,9 +7,10 @@
 // Install: copy this file to oxide/plugins (or carbon/plugins). Shops, prices and earning rates live in
 // oxide/config/RustSandboxStore.json and are easiest to edit on the Rust Sandbox "Store" page.
 // Admin chat commands:
-//   /store build [shops]           build a wooden strip mall in front of you: one shop per store with a counter, the
-//                                  shopkeeper, guns on wall racks, clothes on mannequins, displays and a neon sign
-//   /store unbuild | rebuild       remove the nearest strip mall | rebuild them all with the current displays
+//   /store build <shop> [shops]    build a small kiosk (one 3 x 3 m foundation) in front of you: the shopkeeper,
+//                                  guns on wall racks, clothes on mannequins, displays and a neon sign. Several shop
+//                                  ids build kiosks side by side.
+//   /store unbuild | rebuild       remove the nearest kiosk | rebuild them all with the current displays
 //   /store add <shop|all> [name]   place a shopkeeper where you stand, facing you ("all" places one of each in a row)
 //   /store remove                  remove the shopkeeper next to you
 //   /store list                    list shopkeepers
@@ -32,7 +33,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Rust Sandbox Store", "RustSandbox", "1.4.0")]
+    [Info("Rust Sandbox Store", "RustSandbox", "1.6.3")]
     [Description("Rust Credits earned for kills, gathering, farming, fishing and keycards, spent at NPC shopkeepers with a paged store, cart and checkout.")]
     public class RustSandboxStore : RustPlugin
     {
@@ -60,10 +61,10 @@ namespace Oxide.Plugins
             [JsonProperty("Color")] public string Color = "0.85 0.62 0.20";
             [JsonProperty("Enabled")] public bool Enabled = true;
             [JsonProperty("Items", ObjectCreationHandling = ObjectCreationHandling.Replace)] public List<StoreItem> Items = new List<StoreItem>();
-            // What the strip mall shows in this shop. Each entry is one display: a gun or tool goes on a wall rack,
+            // What the shop's kiosk shows. Each entry is one display: a gun or tool goes on a wall rack,
             // a comma list of clothes dresses a mannequin, anything else that can be placed (a solar panel, a planter...) stands on the floor.
             [JsonProperty("Displays", ObjectCreationHandling = ObjectCreationHandling.Replace)] public List<string> Displays = new List<string>();
-            // An open-air stall instead of a closed shop: no front, side or back walls and no roof. A seed in Displays
+            // An open-air stall instead of a closed shop: low walls and no roof. A seed in Displays
             // becomes a planter of ripe crops and a comma list of food is laid out on a market table.
             [JsonProperty("Outdoor")] public bool? Outdoor;
             // The neon sign's picture as a base64 PNG or JPG, made on the manager's Store page. Blank = the built-in one.
@@ -361,7 +362,7 @@ namespace Oxide.Plugins
             public string Monument = "";   // monument key when placed inside one, else blank
             public float X, Y, Z, Yaw;     // monument-local when Monument is set, else world
             public string Map = "";        // size_seed for world-placed vendors
-            public string Mall = "";       // the strip mall this shopkeeper works in (removed with it)
+            public string Mall = "";       // the kiosk (or old strip mall) this shopkeeper works in (removed with it)
             public List<OutfitItem> Outfit = new List<OutfitItem>();
         }
 
@@ -377,6 +378,8 @@ namespace Oxide.Plugins
             public string Map = "";
             public float X, Y, Z, Yaw;     // front-left corner at floor height; Yaw = the way into the shops
             public List<string> Shops = new List<string>();
+            public bool Kiosk;             // one-foundation kiosk (1.5.0+); false = a 1.x strip mall. The 1.6.0-1.6.2
+                                           // test stalls were kiosks too and come back as kiosks.
         }
 
         private class VendorData
@@ -947,13 +950,14 @@ namespace Oxide.Plugins
 
         #endregion
 
-        #region Strip mall
+        #region Kiosks and strip malls
 
-        // /store build puts up a row of wooden shops (3 x 3 foundations each) in front of the admin: open doorways at
-        // the front, windows either side, a flat roof, a counter with the shopkeeper behind it, guns and tools on wall
-        // racks, clothes on mannequins and deployables (solar panels, planters, boxes...) on the floor. Nothing in it
-        // can be damaged, looted, picked up or built onto. It isn't saved with the map: the plugin puts it back
-        // every time it loads, on the map it was built on.
+        // /store build puts up a wooden kiosk per shop in front of the admin: one foundation, open at the front, with
+        // the shopkeeper at the back, guns and tools on the side-wall racks, clothes on mannequins, small deployables
+        // on the floor and a neon sign on top. Up to 1.4 it built a strip mall (3 x 3 foundations per shop, in a row),
+        // which was too big for most maps; malls built then still come back. Nothing in either can be damaged,
+        // looted, picked up or built onto. They aren't saved with the map: the plugin puts them back every time it
+        // loads, on the map they were built on.
 
         private const string FoundationPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
         private const string WallPrefab = "assets/prefabs/building core/wall/wall.prefab";
@@ -1024,8 +1028,8 @@ namespace Oxide.Plugins
             _planterBounds = PrefabBounds(_planterPrefab);
             var floorBounds = PrefabBounds(FloorPrefab);
             if (floorBounds.size.y > 0.01f && floorBounds.size.y < 1f) _ceiling = Cell + floorBounds.min.y;
-            if (_rackPrefab == null) PrintWarning("Couldn't find Rust's wall weapon rack; guns won't be shown in the strip mall.");
-            if (_mannequinPrefab == null) PrintWarning("Couldn't find Rust's mannequin; clothes won't be shown in the strip mall.");
+            if (_rackPrefab == null) PrintWarning("Couldn't find Rust's wall weapon rack; guns won't be shown in the shops.");
+            if (_mannequinPrefab == null) PrintWarning("Couldn't find Rust's mannequin; clothes won't be shown in the shops.");
         }
 
         private static BaseEntity PrefabEntity(string path) =>
@@ -1051,7 +1055,9 @@ namespace Oxide.Plugins
         /// <summary>Yaw for something facing a direction in the mall's frame: 0 = into the shops, 180 = out of the front.</summary>
         private static float MallYaw(Mall m, float local) => Mathf.Repeat(m.Yaw + local, 360f);
 
-        private static float MallWidth(Mall m) => ShopWidth * m.Shops.Count;
+        private static float MallWidth(Mall m) => m.Kiosk ? Cell : ShopWidth * m.Shops.Count;
+
+        private static float MallDepth(Mall m) => m.Kiosk ? Cell : Depth;
 
         private bool InMall(Vector3 pos, float margin)
         {
@@ -1059,7 +1065,7 @@ namespace Oxide.Plugins
             {
                 if (m.Map != MapKey()) continue;
                 var local = Quaternion.Inverse(MallRot(m)) * (pos - new Vector3(m.X, m.Y, m.Z));
-                if (local.x > -margin && local.x < MallWidth(m) + margin && local.z > -margin && local.z < Depth + margin && local.y > -10f && local.y < 12f)
+                if (local.x > -margin && local.x < MallWidth(m) + margin && local.z > -margin && local.z < MallDepth(m) + margin && local.y > -10f && local.y < 12f)
                     return true;
             }
             return false;
@@ -1112,6 +1118,10 @@ namespace Oxide.Plugins
             e.OwnerID = 0;
             var stab = e as StabilityEntity;
             if (stab != null) stab.grounded = true;
+            // Displays aren't attached to the walls and floor the way a player's would be, so Rust's ground check
+            // would break them the next time anything is built or removed nearby (a second kiosk, say).
+            foreach (var gw in e.GetComponentsInChildren<GroundWatch>(true)) UnityEngine.Object.DestroyImmediate(gw);
+            foreach (var dg in e.GetComponentsInChildren<DestroyOnGroundMissing>(true)) UnityEngine.Object.DestroyImmediate(dg);
             e.Spawn();
             Track(m, e);
             return e;
@@ -1120,7 +1130,7 @@ namespace Oxide.Plugins
         // Things near the mall that the build would clip: trees, rocks, ore, bushes and pickups.
         private static void ClearNature(Mall m)
         {
-            var center = MallPoint(m, MallWidth(m) / 2f, 0f, Depth / 2f);
+            var center = MallPoint(m, MallWidth(m) / 2f, 0f, MallDepth(m) / 2f);
             var list = new List<BaseEntity>();
             Vis.Entities(center, MallWidth(m) / 2f + 6f, list);
             foreach (var e in list)
@@ -1128,7 +1138,7 @@ namespace Oxide.Plugins
                 if (e == null || e.IsDestroyed) continue;
                 if (!(e is TreeEntity || e is ResourceEntity || e is BushEntity || e is CollectibleEntity)) continue;
                 var local = Quaternion.Inverse(MallRot(m)) * (e.transform.position - new Vector3(m.X, m.Y, m.Z));
-                if (local.x > -2f && local.x < MallWidth(m) + 2f && local.z > -3f && local.z < Depth + 2f) e.Kill();
+                if (local.x > -2f && local.x < MallWidth(m) + 2f && local.z > -3f && local.z < MallDepth(m) + 2f) e.Kill();
             }
         }
 
@@ -1157,6 +1167,7 @@ namespace Oxide.Plugins
             DespawnMall(m);
             if (m.Map != MapKey()) return;
             ClearNature(m);
+            if (m.Kiosk) { SpawnKiosk(m); return; }
             var rot = MallRot(m);
             var side = rot * Quaternion.Euler(0f, 90f, 0f);
             var grade = Grade();
@@ -1193,13 +1204,37 @@ namespace Oxide.Plugins
                 var shop = FindShop(m.Shops[s]);
                 if (shop == null) continue;
                 FitOut(m, s * ShopWidth, shop);
-                if (_config.NeonSigns) Neon(m, s * ShopWidth, shop);
+                if (_config.NeonSigns) Neon(m, s * ShopWidth, ShopWidth, shop);
             }
+        }
+
+        // A kiosk: one foundation with an open front, walls round the other three sides and a roof (low walls and no
+        // roof for an open-air shop like the market), the shopkeeper at the back facing out and a neon sign on top.
+        private void SpawnKiosk(Mall m)
+        {
+            var shop = FindShop(m.Shops.FirstOrDefault() ?? "");
+            var outdoor = shop?.Outdoor == true;
+            var rot = MallRot(m);
+            var side = rot * Quaternion.Euler(0f, 90f, 0f);
+            var grade = Grade();
+            var buildingId = BuildingManager.server.NewBuildingID();
+            var c = MallPoint(m, Cell / 2f, 0f, Cell / 2f);
+            Block(m, FoundationPrefab, c, rot, buildingId, grade);
+            if (!outdoor) Block(m, FloorPrefab, c + Vector3.up * Cell, rot, buildingId, grade);
+            var wall = outdoor ? LowWallPrefab : WallPrefab;
+            // A wall's length runs along its own Z axis, so the front and back walls are turned 90 degrees.
+            Block(m, FramePrefab, MallPoint(m, Cell / 2f, 0f, 0f), side, buildingId, grade);
+            Block(m, wall, MallPoint(m, Cell / 2f, 0f, Cell), side, buildingId, grade);
+            Block(m, wall, MallPoint(m, 0f, 0f, Cell / 2f), rot, buildingId, grade);
+            Block(m, wall, MallPoint(m, Cell, 0f, Cell / 2f), rot, buildingId, grade);
+            if (shop == null) return;
+            FitKiosk(m, shop);
+            if (_config.NeonSigns) Neon(m, 0f, Cell, shop);
         }
 
         // A lit neon sign on the roof edge above each shop's door, with the shop's name. The four built-in shops have
         // pictures made for them (in NeonImages); other shops get a sign only once a picture is added for their id.
-        private void Neon(Mall m, float x0, Shop shop)
+        private void Neon(Mall m, float x0, float width, Shop shop)
         {
             string b64 = shop.Sign;
             if (string.IsNullOrEmpty(b64) && !NeonImages.TryGetValue(shop.Id, out b64)) return;
@@ -1212,7 +1247,7 @@ namespace Oxide.Plugins
             var outward = MallRot(m) * Vector3.back;
             var back = flip ? -(_neonBounds.center.z + _neonBounds.extents.z) : _neonBounds.center.z - _neonBounds.extents.z;
             var bottom = _neonBounds.center.y - _neonBounds.extents.y;
-            var pos = MallPoint(m, x0 + ShopWidth / 2f, Cell + 0.05f - bottom, -WallHalf) + outward * -back;
+            var pos = MallPoint(m, x0 + width / 2f, Cell + 0.05f - bottom, -WallHalf) + outward * -back;
             var sign = Place(m, _neonPrefab, pos, MallYaw(m, facingOut)) as NeonSign;
             if (sign == null) return;
             try
@@ -1388,7 +1423,97 @@ namespace Oxide.Plugins
                 if (prefab == null) continue;
                 if (Place(m, prefab, pos, MallYaw(m, spot[2])) != null) floor++;
             }
-            if (guns.Count > 0) FillRacks(m, x0, guns);
+            if (guns.Count > 0) FillRacks(m, x0, guns, RackSpots);
+        }
+
+        // Spots inside a kiosk (x, z across 0..3 from the left wall and the front), with the way they face.
+        private static readonly float[][] KioskRackSpots = { new[] { WallHalf, 1.25f, 90f }, new[] { Cell - WallHalf, 1.25f, -90f } };
+        // Mannequins stand along the side walls facing in, and other floor displays sit in the two back corners
+        // beside the shopkeeper, so the middle stays clear to walk up to them.
+        private static readonly float[][] KioskMannequinSpots =
+        {
+            new[] { 0.45f, 0.9f, 90f }, new[] { Cell - 0.45f, 0.9f, -90f }, new[] { 0.45f, 2.35f, 90f }, new[] { Cell - 0.45f, 2.35f, -90f },
+        };
+        private const int KioskCornerSpots = 2;
+        private const float KioskCornerMax = 0.85f, KioskCornerMaxHeight = 1.4f;
+
+        private void FitKiosk(Mall m, Shop shop)
+        {
+            var outdoor = shop.Outdoor == true;
+            var keeper = _vendors.Vendors.FirstOrDefault(v => v.Mall == m.Id && v.Shop == shop.Id);
+            if (keeper == null)
+            {
+                keeper = new Vendor { Id = "v" + _vendors.NextId++, Shop = shop.Id, Mall = m.Id };
+                _vendors.Vendors.Add(keeper);
+                SaveVendors();
+            }
+            // The shopkeeper stands near the back facing out. At the market a table of food is the counter in front.
+            var kp = MallPoint(m, Cell / 2f, 0f, outdoor ? 1.7f : 2.0f);
+            keeper.Monument = "";
+            keeper.X = kp.x; keeper.Y = kp.y; keeper.Z = kp.z;
+            keeper.Yaw = MallYaw(m, 180f);
+            keeper.Map = m.Map;
+
+            if (!outdoor)
+            {
+                CeilingLight(m, Cell / 2f, 1.3f);
+                WallLight(m, Cell / 2f, Cell - WallHalf, 180f);
+            }
+
+            var guns = new List<ItemDefinition>();
+            bool planter = false, stall = false;
+            int mannequins = 0, corners = 0;
+            foreach (var entry in shop.Displays)
+            {
+                var names = (entry ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+                var defs = names.Select(ItemManager.FindItemDefinition).Where(d => d != null).ToList();
+                if (defs.Count == 0) continue;
+                if (defs.Count == 1 && WorldModelRackMountConfig.GetForItemDef(defs[0]) != null) { if (!outdoor) guns.Add(defs[0]); continue; }
+                if (outdoor)
+                {
+                    // One planter of ripe crops along the back wall and one table of food across the front.
+                    if (!planter && defs.Count == 1 && defs[0].shortname.StartsWith("seed."))
+                    {
+                        planter = true;
+                        var deep = Mathf.Min(_planterBounds.size.x, _planterBounds.size.z);
+                        Planter(m, Cell / 2f, Cell - WallHalf - Mathf.Max(0.5f, deep / 2f) - 0.05f, defs[0], true);
+                        continue;
+                    }
+                    if (!stall && defs.All(d => d.category == ItemCategory.Food))
+                    {
+                        stall = true;
+                        Stall(m, Cell / 2f, 0.65f, defs, true);
+                    }
+                    continue;
+                }
+                if (defs.All(d => d.ItemModWearable != null))
+                {
+                    if (mannequins >= KioskMannequinSpots.Length) continue;
+                    var spot = KioskMannequinSpots[mannequins];
+                    var mq = Place(m, _mannequinPrefab, MallPoint(m, spot[0], 0f, spot[1]), MallYaw(m, spot[2])) as StorageContainer;
+                    if (mq == null) continue;
+                    foreach (var d in defs)
+                    {
+                        var item = ItemManager.Create(d, 1);
+                        if (item != null && !item.MoveToContainer(mq.inventory)) item.Remove();
+                    }
+                    mq.SendNetworkUpdate();
+                    mannequins++;
+                    continue;
+                }
+                // Only things small enough for a back corner go on the floor, pushed into the corner.
+                if (corners >= KioskCornerSpots) continue;
+                var prefab = DeployPrefab(defs[0].shortname);
+                if (prefab == null) continue;
+                var b = PrefabBounds(prefab);
+                if (Mathf.Max(b.size.x, b.size.z) > KioskCornerMax || b.size.y > KioskCornerMaxHeight) continue;
+                // Facing out (yaw 180 in the kiosk frame) flips the prefab's own x and z.
+                var left = corners == 0;
+                var cx = left ? WallHalf + 0.05f + b.max.x : Cell - WallHalf - 0.05f + b.min.x;
+                var cz = Cell - WallHalf - 0.05f + b.min.z;
+                if (Place(m, prefab, MallPoint(m, cx, 0f, cz), MallYaw(m, 180f)) != null) corners++;
+            }
+            if (guns.Count > 0) FillRacks(m, 0f, guns, KioskRackSpots);
         }
 
         // An electric ceiling light hung under the roof, switched on without wires.
@@ -1440,9 +1565,9 @@ namespace Oxide.Plugins
         // Yaw (in the mall's frame) that lays a prefab's longer side along the mall's x axis, or along z.
         private static float AlongYaw(Bounds b, bool alongX) => (b.size.x >= b.size.z) == alongX ? 0f : 90f;
 
-        private void Planter(Mall m, float x, float z, ItemDefinition seed)
+        private void Planter(Mall m, float x, float z, ItemDefinition seed, bool alongX = false)
         {
-            var planter = Place(m, _planterPrefab, MallPoint(m, x, 0f, z), MallYaw(m, AlongYaw(_planterBounds, false)));
+            var planter = Place(m, _planterPrefab, MallPoint(m, x, 0f, z), MallYaw(m, AlongYaw(_planterBounds, alongX)));
             var crop = DeployPrefab(seed.shortname);
             if (planter == null || crop == null) return;
             // Three plants along the planter, standing in the soil.
@@ -1450,7 +1575,7 @@ namespace Oxide.Plugins
             var soil = Mathf.Max(0.1f, _planterBounds.max.y - 0.1f);
             for (int k = -1; k <= 1; k++)
             {
-                var pos = MallPoint(m, x, soil, z + k * length / 3.2f);
+                var pos = alongX ? MallPoint(m, x + k * length / 3.2f, soil, z) : MallPoint(m, x, soil, z + k * length / 3.2f);
                 var g = GameManager.server.CreateEntity(crop, pos, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f)) as GrowableEntity;
                 if (g == null) continue;
                 g.enableSaving = false;
@@ -1505,12 +1630,11 @@ namespace Oxide.Plugins
             }
         }
 
-        private void FillRacks(Mall m, float x0, List<ItemDefinition> guns)
+        private void FillRacks(Mall m, float x0, List<ItemDefinition> guns, float[][] spots)
         {
             if (_rackPrefab == null) return;
-            // Every rack is filled, going round the display list again when it runs out, so the side walls get guns too.
-            var next = 0;
-            foreach (var spot in RackSpots)
+            var racks = new List<WeaponRack>();
+            foreach (var spot in spots)
             {
                 var yaw = spot[2] + (_config.FlipWallRacks ? 180f : 0f);
                 var facing = Quaternion.Euler(0f, m.Yaw + spot[2], 0f);
@@ -1519,17 +1643,37 @@ namespace Oxide.Plugins
                 var bottom = _rackCenter.y - _rackSize.y / 2f;
                 var pos = MallPoint(m, x0 + spot[0], 0f, spot[1]) + facing * Vector3.forward * (_config.FlipWallRacks ? back : -back) + Vector3.up * (1.0f - bottom);
                 var rack = Place(m, _rackPrefab, pos, Mathf.Repeat(m.Yaw + yaw, 360f)) as WeaponRack;
-                if (rack == null) continue;
-                var misses = 0;
-                for (int tries = 0; tries < 40 && misses < guns.Count; tries++)
-                {
-                    var gun = guns[next++ % guns.Count];
-                    if (Mount(rack, gun) == MountResult.Mounted) misses = 0;
-                    else misses++;
-                }
-                rack.SendNetworkUpdateImmediate();
+                if (rack != null) racks.Add(rack);
             }
+            if (racks.Count == 0) return;
+            // Each display is hung once, shuffled and dealt round the racks, so every rack shows its own mix. A rack
+            // that's full passes it on to the next. Only when the list is used up and racks still have room does it
+            // go round again (in a new order), so a short list still fills the walls without repeating rack to rack.
+            var pool = guns.Distinct().ToList();
+            var full = new HashSet<WeaponRack>();
+            for (var round = 0; round < 3 && full.Count < racks.Count; round++)
+            {
+                var order = pool.OrderBy(_ => UnityEngine.Random.value).ToList();
+                var r = UnityEngine.Random.Range(0, racks.Count);
+                var placed = 0;
+                foreach (var def in order)
+                {
+                    for (var t = 0; t < racks.Count; t++)
+                    {
+                        var rack = racks[(r + t) % racks.Count];
+                        if (full.Contains(rack)) continue;
+                        var res = Mount(rack, def);
+                        if (res == MountResult.Mounted) { placed++; r = (r + t + 1) % racks.Count; break; }
+                        if (res == MountResult.Full && RackFull(rack)) full.Add(rack);
+                    }
+                }
+                if (placed == 0 || round == 0 && pool.Count >= racks.Count * 3) break;
+            }
+            foreach (var rack in racks) rack.SendNetworkUpdateImmediate();
         }
+
+        // A rack is full once not even the smallest kind of display fits anywhere on it.
+        private static bool RackFull(WeaponRack rack) => rack.inventory == null || rack.inventory.IsFull();
 
         private enum MountResult { Mounted, Full, Unsuitable }
 
@@ -1537,13 +1681,17 @@ namespace Oxide.Plugins
         {
             var cfg = WorldModelRackMountConfig.GetForItemDef(def);
             if (cfg == null || !rack.CanAcceptWeaponType(cfg)) return MountResult.Unsuitable;
+            // Try the rack's cells in a random order so each rack's layout is different.
+            var cells = new List<Vector2Int>();
+            for (int y = rack.GridCellCountY - 1; y >= 0; y -= 2)
+                for (int x = 0; x < rack.GridCellCountX; x += 2)
+                    cells.Add(new Vector2Int(x, y));
             var cell = -1;
-            for (int y = rack.GridCellCountY - 1; y >= 0 && cell < 0; y -= 2)
-                for (int x = 0; x < rack.GridCellCountX && cell < 0; x += 2)
-                {
-                    var c = rack.GetBestPlacementCellIndex(new Vector2Int(x, y), cfg, 0, null);
-                    if (c >= 0) cell = c;
-                }
+            foreach (var at in cells.OrderBy(_ => UnityEngine.Random.value))
+            {
+                var c = rack.GetBestPlacementCellIndex(at, cfg, 0, null);
+                if (c >= 0) { cell = c; break; }
+            }
             if (cell < 0) return MountResult.Full;
             var item = ItemManager.Create(def, 1);
             if (item == null) return MountResult.Unsuitable;
@@ -1558,43 +1706,55 @@ namespace Oxide.Plugins
             return MountResult.Mounted;
         }
 
-        private string BuildMall(BasePlayer player, List<Shop> shops)
+        // Kiosks go up in front of the admin, side by side with a gap when several shops are given. Every spot is
+        // checked before anything is built.
+        private const float KioskGap = 1.5f, KioskMaxDrop = 1.5f;
+
+        private string BuildKiosks(BasePlayer player, List<Shop> shops)
         {
             var eyes = player.eyes != null ? player.eyes.rotation.eulerAngles.y : player.transform.eulerAngles.y;
             var yaw = Mathf.Round(eyes);
             var fwd = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
             var right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
-            var width = ShopWidth * shops.Count;
-            var corner = player.transform.position + fwd * 6f - right * (width / 2f);
-
-            // Floor height: the highest ground under the footprint. Refuse water and steep slopes.
-            float lo = float.MaxValue, hi = float.MinValue;
-            for (float x = 0; x <= width; x += 1.5f)
-                for (float z = 0; z <= Depth; z += 1.5f)
-                {
-                    var p = corner + right * x + fwd * z;
-                    var h = TerrainMeta.HeightMap.GetHeight(p);
-                    if (TerrainMeta.WaterMap != null && TerrainMeta.WaterMap.GetHeight(p) > h + 0.1f) return "Part of that spot is under water. Move to dry, flat ground.";
-                    lo = Math.Min(lo, h);
-                    hi = Math.Max(hi, h);
-                }
-            if (hi - lo > 2.5f) return $"The ground there drops {hi - lo:0.0} m across the mall, so the shops would stand on stilts. Find flatter ground (under 2.5 m) and try again.";
-
-            var probe = new Mall { X = corner.x, Y = hi + 0.1f, Z = corner.z, Yaw = yaw, Shops = shops.Select(s => s.Id).ToList(), Map = MapKey() };
-            if (InMall(MallPoint(probe, width / 2f, 0f, Depth / 2f), width / 2f + Depth)) return "That overlaps another strip mall. /store unbuild removes the nearest one.";
-            var blockers = new List<BaseEntity>();
-            Vis.Entities(MallPoint(probe, width / 2f, 0f, Depth / 2f), width / 2f + 2f, blockers);
-            if (blockers.Any(e => e != null && e.OwnerID != 0 && (e is BuildingBlock || e is DecayEntity) && !_protected.Contains(e.net?.ID.Value ?? 0)))
-                return "Someone has built there. Pick an empty spot.";
-
-            probe.Id = "m" + _vendors.NextId++;
-            _vendors.Malls.Add(probe);
-            SpawnMall(probe);
+            // The kiosks face the admin: their open fronts are on the near side, like the old mall.
+            var row = shops.Count * Cell + (shops.Count - 1) * KioskGap;
+            var start = player.transform.position + fwd * 2.5f - right * (row / 2f);
+            var probes = new List<Mall>();
+            for (var i = 0; i < shops.Count; i++)
+            {
+                var corner = start + right * (i * (Cell + KioskGap));
+                float lo = float.MaxValue, hi = float.MinValue;
+                for (float x = 0; x <= Cell; x += 0.75f)
+                    for (float z = 0; z <= Cell; z += 0.75f)
+                    {
+                        var p = corner + right * x + fwd * z;
+                        var h = TerrainMeta.HeightMap.GetHeight(p);
+                        if (TerrainMeta.WaterMap != null && TerrainMeta.WaterMap.GetHeight(p) > h + 0.1f)
+                            return $"Part of the {shops[i].Name} spot is under water. Move to dry ground.";
+                        lo = Math.Min(lo, h);
+                        hi = Math.Max(hi, h);
+                    }
+                if (hi - lo > KioskMaxDrop)
+                    return $"The ground drops {hi - lo:0.0} m under the {shops[i].Name} kiosk. Find flatter ground (under {KioskMaxDrop:0.0} m) and try again.";
+                var probe = new Mall { X = corner.x, Y = hi + 0.1f, Z = corner.z, Yaw = yaw, Shops = new List<string> { shops[i].Id }, Map = MapKey(), Kiosk = true };
+                var center = MallPoint(probe, Cell / 2f, 0f, Cell / 2f);
+                if (InMall(center, Cell / 2f + 0.5f)) return "That's too close to another shop. /store unbuild removes the nearest one.";
+                var blockers = new List<BaseEntity>();
+                Vis.Entities(center, Cell / 2f + 1.5f, blockers);
+                if (blockers.Any(e => e != null && e.OwnerID != 0 && (e is BuildingBlock || e is DecayEntity) && !_protected.Contains(e.net?.ID.Value ?? 0)))
+                    return "Someone has built there. Pick an empty spot.";
+                probes.Add(probe);
+            }
+            foreach (var probe in probes)
+            {
+                probe.Id = "m" + _vendors.NextId++;
+                _vendors.Malls.Add(probe);
+                SpawnMall(probe);
+            }
             SaveVendors();
             SpawnAllVendors();
-            var step = hi + 0.1f - TerrainMeta.HeightMap.GetHeight(corner + right * (ShopWidth / 2f) - fwd * 0.5f);
-            var note = step > 0.9f ? $" The floor is {step:0.0} m above the ground at the front doors, so players may need to jump up; flatter ground fixes that." : "";
-            return $"Built strip mall {probe.Id} with {string.Join(", ", shops.Select(s => s.Name))} at {Grid(corner)}.{note} /store unbuild removes it.";
+            var names = string.Join(", ", shops.Select(s => s.Name));
+            return $"Built {(shops.Count == 1 ? "the " + names + " kiosk" : "kiosks for " + names)} at {Grid(start)}. /store unbuild removes the nearest one.";
         }
 
         private Mall NearestMall(BasePlayer player, float within)
@@ -1603,7 +1763,7 @@ namespace Oxide.Plugins
             var bestD = within;
             foreach (var m in _vendors.Malls.Where(x => x.Map == MapKey()))
             {
-                var d = Vector3.Distance(player.transform.position, MallPoint(m, MallWidth(m) / 2f, 0f, Depth / 2f));
+                var d = Vector3.Distance(player.transform.position, MallPoint(m, MallWidth(m) / 2f, 0f, MallDepth(m) / 2f));
                 if (d < bestD) { bestD = d; best = m; }
             }
             return best;
@@ -1625,6 +1785,7 @@ namespace Oxide.Plugins
 
         // Nobody can hurt, loot, pick up, upgrade, rotate, demolish or build onto the mall.
         private object OnEntityTakeDamage(BaseCombatEntity entity, HitInfo info) => IsMallEntity(entity) ? (object)true : null;
+        private object OnEntityGroundMissing(BaseEntity entity) => IsMallEntity(entity) ? (object)true : null;
         private object CanLootEntity(BasePlayer player, StorageContainer container) => IsMallEntity(container) ? (object)false : null;
         private object CanPickupEntity(BasePlayer player, BaseEntity entity) => IsMallEntity(entity) ? (object)false : null;
         private object OnStructureUpgrade(BaseCombatEntity entity, BasePlayer player, BuildingGrade.Enum grade) => IsMallEntity(entity) ? (object)true : null;
@@ -1704,7 +1865,7 @@ namespace Oxide.Plugins
             {
                 if (m.Map != MapKey()) continue;
                 var local = Quaternion.Inverse(MallRot(m)) * (pos - new Vector3(m.X, m.Y, m.Z));
-                if (local.x < -1f || local.x > MallWidth(m) + 1f || local.z < -1f || local.z > Depth + 1f) continue;
+                if (local.x < -1f || local.x > MallWidth(m) + 1f || local.z < -1f || local.z > MallDepth(m) + 1f) continue;
                 mall = m;
                 var s = Mathf.Clamp(Mathf.FloorToInt(local.x / ShopWidth), 0, m.Shops.Count - 1);
                 return FindShop(m.Shops[s]);
@@ -2347,21 +2508,23 @@ namespace Oxide.Plugins
                 }
                 case "build":
                 {
-                    // /store build [shop ids...]: a strip mall of the listed shops (all open shops by default), in front of you.
-                    var shops = args.Length > 1
-                        ? args.Skip(1).Select(FindShop).Where(x => x != null).Distinct().ToList()
-                        : _config.Shops.Where(x => x.Enabled).ToList();
-                    if (shops.Count == 0) { Say(player, "No shops to build. Shops: " + string.Join(", ", _config.Shops.Select(x => x.Id))); return; }
+                    // /store build <shop ids...|all>: a kiosk per shop in front of you, side by side.
+                    var ids = string.Join(", ", _config.Shops.Select(x => x.Id));
+                    if (args.Length < 2) { Say(player, $"Usage: /store build <shop> (or several, or all). Shops: {ids}. Each kiosk is one 3 x 3 m foundation, built just in front of you facing you."); return; }
+                    var shops = args.Skip(1).Any(a => a.Equals("all", StringComparison.OrdinalIgnoreCase))
+                        ? _config.Shops.Where(x => x.Enabled).ToList()
+                        : args.Skip(1).Select(FindShop).Where(x => x != null).Distinct().ToList();
+                    if (shops.Count == 0) { Say(player, "No shop by that name. Shops: " + ids); return; }
                     if (shops.Count > 8) shops = shops.Take(8).ToList();
-                    Say(player, BuildMall(player, shops));
+                    Say(player, BuildKiosks(player, shops));
                     return;
                 }
                 case "unbuild":
                 {
                     var m = NearestMall(player, 60f);
-                    if (m == null) { Say(player, "No strip mall within 60 m."); return; }
+                    if (m == null) { Say(player, "No kiosk or strip mall within 60 m."); return; }
                     RemoveMall(m);
-                    Say(player, $"Removed strip mall {m.Id} and its shopkeepers.");
+                    Say(player, $"Removed {(m.Kiosk ? "kiosk" : "strip mall")} {m.Id} and its shopkeeper{(m.Shops.Count == 1 ? "" : "s")}.");
                     return;
                 }
                 case "rebuild":
@@ -2369,7 +2532,7 @@ namespace Oxide.Plugins
                     foreach (var m in _vendors.Malls) SpawnMall(m);
                     SaveVendors();
                     SpawnAllVendors();
-                    Say(player, $"Rebuilt {_vendors.Malls.Count(x => x.Map == MapKey())} strip mall(s) with the current displays.");
+                    Say(player, $"Rebuilt {_vendors.Malls.Count(x => x.Map == MapKey())} shop building(s) with the current displays.");
                     return;
                 }
                 case "remove":
@@ -2430,7 +2593,7 @@ namespace Oxide.Plugins
                     return;
                 }
                 default:
-                    Say(player, "Store admin: /store build [shops] (a strip mall in front of you), /store unbuild, /store rebuild, /store add <shop|all> [name], /store remove, /store move <id>, /store outfit <id> [clear], /store list, /store open <shop>.\n"
+                    Say(player, "Store admin: /store build <shop|all> (a kiosk in front of you), /store unbuild, /store rebuild, /store add <shop|all> [name], /store remove, /store move <id>, /store outfit <id> [clear], /store list, /store open <shop>.\n"
                                 + "Credits: /credits give|take|set <player> <amount>. Shops: " + string.Join(", ", _config.Shops.Select(s => s.Id)));
                     return;
             }
@@ -2473,7 +2636,7 @@ namespace Oxide.Plugins
                 vendors, players, log, missingItems = missing, signSize = $"{_neonSize.x}x{_neonSize.y}",
                 malls = _vendors.Malls.Select(m => new
                 {
-                    id = m.Id, shops = m.Shops, onMap = m.Map == MapKey(),
+                    id = m.Id, shops = m.Shops, onMap = m.Map == MapKey(), kiosk = m.Kiosk,
                     grid = m.Map == MapKey() ? Grid(MallPoint(m, MallWidth(m) / 2f, 0f, 0f)) : "",
                 }).ToList(),
                 totalCredits = Whole(_data.Players.Values.Sum(a => a.Balance)),
@@ -2503,7 +2666,7 @@ namespace Oxide.Plugins
             var m = _vendors.Malls.FirstOrDefault(x => string.Equals(x.Id, arg.GetString(0), StringComparison.OrdinalIgnoreCase));
             if (m == null) { arg.ReplyWith("Usage: sandboxstore.mall.remove <id> (ids are in sandboxstore.status)"); return; }
             RemoveMall(m);
-            arg.ReplyWith($"Removed strip mall {m.Id}.");
+            arg.ReplyWith($"Removed {(m.Kiosk ? "kiosk" : "strip mall")} {m.Id}.");
         }
 
         [ConsoleCommand("sandboxstore.respawn")]
@@ -2513,7 +2676,7 @@ namespace Oxide.Plugins
             DespawnAllVendors();
             foreach (var m in _vendors.Malls) SpawnMall(m);
             SpawnAllVendors();
-            arg.ReplyWith($"Respawned {_spawned.Count} shopkeepers and {_mallEntities.Count} strip mall(s).");
+            arg.ReplyWith($"Respawned {_spawned.Count} shopkeepers and {_mallEntities.Count} kiosk(s) or strip mall(s).");
         }
 
         #endregion
